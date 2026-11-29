@@ -1,0 +1,7 @@
+id=ca-cert-merger
+name=CA Cert Merger
+version=v1.0
+versionCode=1
+author=local
+description=Merge every certificate in /data/local/cacerts into the system CA store. tmpfs + bind, zero partition writes, reverts on reboot.
+updateJson=https://raw.githubusercontent.com/luer4237/ca-cert-merger/main/update.json

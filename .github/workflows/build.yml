@@ -1,0 +1,124 @@
+name: Build module
+
+on:
+  push:
+    tags:
+      - 'v*'          # 推送 v1.0 / v1.1 等 tag 时触发
+  workflow_dispatch:  # 也支持在 Actions 页面手动触发
+
+permissions:
+  contents: write     # 创建 Release 需要写权限
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # module.prop 是版本唯一来源，从里面读 version / versionCode
+      - name: Read version from module.prop
+        id: ver
+        run: |
+          VERSION=$(sed -n 's/^version=//p' module.prop | head -1)
+          CODE=$(sed -n 's/^versionCode=//p' module.prop | head -1)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "版本: $VERSION (code $CODE)"
+
+      # 打包规则与本地 modules/build.sh 保持一致：
+      # 排除 .git / README / LICENSE / zip / 隐藏文件
+      - name: Package module zip
+        run: |
+          zip -r "ca-cert-merger-${{ steps.ver.outputs.version }}.zip" . \
+            -x '.git/*' -x '.github/*' \
+            -x 'README.md' -x 'README.*.md' \
+            -x 'LICENSE*' -x '*.zip' -x '.gitignore' -x '.DS_Store' -x '*.bak'
+          echo "=== 包内容 ==="
+          unzip -l "ca-cert-merger-${{ steps.ver.outputs.version }}.zip"
+          echo "=== 校验 module.prop 在根目录 ==="
+          unzip -Z1 "ca-cert-merger-${{ steps.ver.outputs.version }}.zip" | grep -qx 'module.prop'
+
+      - name: Compute SHA256
+        id: sha
+        run: |
+          SUM=$(sha256sum "ca-cert-merger-${{ steps.ver.outputs.version }}.zip" | cut -d' ' -f1)
+          echo "sum=$SUM" >> "$GITHUB_OUTPUT"
+          echo "SHA256: $SUM"
+
+      # 打 tag 时创建 Release 并附上 zip
+      - name: Create Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ca-cert-merger ${{ steps.ver.outputs.version }}
+          body: |
+            ## ca-cert-merger ${{ steps.ver.outputs.version }}
+
+            Magisk / KernelSU module that merges certificates from `/data/local/cacerts`
+            into the Android system CA store.
+
+            **SHA256**: `${{ steps.sha.outputs.sum }}`
+
+            See README for install and usage.
+          files: ca-cert-merger-${{ steps.ver.outputs.version }}.zip
+          draft: false
+          prerelease: false
+
+      # 手动触发时把 zip 作为 workflow 产物保存
+      - name: Upload artifact
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ca-cert-merger-${{ steps.ver.outputs.version }}
+          path: ca-cert-merger-${{ steps.ver.outputs.version }}.zip
+          if-no-files-found: error
+
+  # 发版后自动生成 update.json 推回 main，供 Magisk/KernelSU 管理器检查更新
+  update-json:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      # 从 tag 读版本号（tag 上的 module.prop 才是本次发布的实际版本）
+      - name: Checkout tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Read version from module.prop
+        id: ver
+        run: |
+          VERSION=$(sed -n 's/^version=//p' module.prop | head -1)
+          CODE=$(sed -n 's/^versionCode=//p' module.prop | head -1)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+
+      # 切回 main 准备写入 update.json
+      - name: Switch to main
+        run: |
+          git fetch origin main
+          git checkout main
+
+      - name: Generate update.json
+        run: |
+          cat > update.json <<EOF
+          {
+            "version": "${{ steps.ver.outputs.version }}",
+            "versionCode": ${{ steps.ver.outputs.code }},
+            "zipUrl": "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/ca-cert-merger-${{ steps.ver.outputs.version }}.zip",
+            "changelog": "https://github.com/${{ github.repository }}/releases"
+          }
+          EOF
+          echo "=== update.json ==="
+          cat update.json
+
+      - name: Commit and push update.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add update.json
+          git diff --cached --quiet && { echo "update.json 无变化，跳过"; exit 0; }
+          git commit -m "chore: update update.json to ${{ steps.ver.outputs.version }}"
+          git push origin main

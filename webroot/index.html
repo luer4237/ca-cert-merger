@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>CA Cert Merger</title>
+<link rel="stylesheet" type="text/css" href="/internal/insets.css" />
+<style>
+  :root {
+    --bg:#f5f6f8; --card:#fff; --text:#17191c; --muted:#6b7280; --line:#e6e8eb;
+    --brand:#2563eb; --ok:#16a34a; --warn:#d97706; --err:#dc2626; --code:#f0f2f5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:#0e1013; --card:#191c20; --text:#e9ebee; --muted:#989ea5; --line:#282c32;
+      --brand:#5b9dff; --ok:#4ade80; --warn:#fbbf24; --err:#f87171; --code:#21252a;
+    }
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{
+    margin:0;padding:14px;padding-top:calc(14px + var(--window-inset-top,0px));
+    padding-bottom:calc(28px + var(--window-inset-bottom,0px));
+    background:var(--bg);color:var(--text);
+    font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  }
+  h1{font-size:19px;margin:0 0 3px;font-weight:650}
+  .sub{color:var(--muted);font-size:12.5px;margin-bottom:14px;word-break:break-all}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:13px;margin-bottom:12px}
+  .card h2{font-size:12px;margin:0 0 10px;color:var(--muted);font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+  .stats{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+  .stat{background:var(--code);border-radius:10px;padding:9px 11px}
+  .stat .k{font-size:10.5px;color:var(--muted);margin-bottom:1px}
+  .stat .v{font-size:17px;font-weight:650;font-variant-numeric:tabular-nums}
+  .state{display:flex;align-items:center;gap:7px;font-size:12.5px;margin-top:9px}
+  .dot{width:7px;height:7px;border-radius:50%;flex:0 0 auto}
+  .dot.on{background:var(--ok)}.dot.off{background:var(--muted)}
+  .row{display:flex;gap:8px;margin-bottom:12px}
+  button{
+    flex:1;padding:11px;font-size:13.5px;font-weight:600;border:1px solid var(--line);
+    border-radius:10px;background:var(--card);color:var(--text);cursor:pointer;font-family:inherit;
+  }
+  button:active{opacity:.6}
+  button.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+  button:disabled{opacity:.4}
+  .tabs{display:flex;gap:6px;margin-bottom:12px}
+  .tab{
+    flex:1;padding:8px;text-align:center;font-size:13px;font-weight:600;
+    border-radius:9px;background:var(--code);color:var(--muted);cursor:pointer;border:none;
+  }
+  .tab.active{background:var(--brand);color:#fff}
+  ul{list-style:none;margin:0;padding:0}
+  li{display:flex;align-items:center;gap:9px;padding:9px 0;border-bottom:1px solid var(--line)}
+  li:last-child{border-bottom:none}
+  .info{flex:1;min-width:0}
+  .nm{font-size:13px;font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mt{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+      font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  .badge{font-size:10px;padding:2px 6px;border-radius:20px;font-weight:600;flex:0 0 auto}
+  .badge.ok{background:rgba(22,163,74,.15);color:var(--ok)}
+  .badge.off{background:rgba(107,114,128,.15);color:var(--muted)}
+  .badge.err{background:rgba(220,38,38,.15);color:var(--err)}
+  .badge.apex{background:rgba(37,99,235,.15);color:var(--brand);font-size:9.5px}
+  .progress{font-size:11px;color:var(--muted);font-weight:400;letter-spacing:0;text-transform:none}
+  .progress.active{color:var(--brand)}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  #list-system li[data-hash]{cursor:pointer}
+  #list-system li[data-hash]:active{opacity:.6}
+  /* 开关 */
+  .sw{position:relative;width:44px;height:26px;flex:0 0 auto;cursor:pointer}
+  .sw input{opacity:0;width:0;height:0;position:absolute}
+  .sw span{
+    position:absolute;inset:0;background:var(--line);border-radius:26px;
+    transition:.2s;display:block;
+  }
+  .sw span::after{
+    content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;
+    background:#fff;border-radius:50%;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.25);
+  }
+  .sw input:checked + span{background:var(--ok)}
+  .sw input:checked + span::after{transform:translateX(18px)}
+  .empty{color:var(--muted);font-size:12.5px;padding:10px 0;text-align:center}
+  .del{
+    flex:0 0 auto;width:26px;height:26px;border:none;border-radius:8px;
+    background:transparent;color:var(--muted);font-size:18px;line-height:1;
+    cursor:pointer;font-family:inherit;padding:0
+  }
+  .del:active{background:rgba(220,38,38,.15);color:var(--err)}
+  .more{
+    width:100%;margin-top:10px;padding:9px;font-size:12.5px;font-weight:600;
+    background:var(--code);border:1px solid var(--line);border-radius:9px;
+    color:var(--muted);cursor:pointer;font-family:inherit;
+  }
+  pre{
+    background:var(--code);border-radius:10px;padding:10px;font-size:10.5px;line-height:1.45;
+    overflow:auto;max-height:220px;margin:0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+    white-space:pre-wrap;word-break:break-all;
+  }
+  .hint{font-size:11.5px;color:var(--muted);margin-top:9px;line-height:1.5}
+  .hint code{background:var(--code);padding:1px 5px;border-radius:4px;font-size:11px}
+  #toast{
+    position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(16px);
+    background:#24272c;color:#fff;padding:9px 16px;border-radius:20px;font-size:12.5px;
+    opacity:0;pointer-events:none;transition:.2s;z-index:99;max-width:88vw;text-align:center;
+  }
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  .mask{
+    position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;
+    align-items:center;justify-content:center;z-index:100;padding:20px
+  }
+  .dialog{
+    background:var(--card);border:1px solid var(--line);border-radius:16px;
+    padding:20px;width:100%;max-width:320px;text-align:center
+  }
+  .dialog h3{margin:0 0 8px;font-size:17px}
+  .dialog p{margin:0 0 16px;font-size:12.5px;color:var(--muted);line-height:1.5}
+  .dialog button{width:100%;margin-top:8px;padding:11px;font-size:14px;font-weight:600;
+    border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--text);cursor:pointer}
+  .dialog button.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+</style>
+</head>
+<body>
+
+<h1>CA Cert Merger</h1>
+<div class="sub">/data/local/cacerts → 系统 CA 库</div>
+
+<div class="card">
+  <div class="stats">
+    <div class="stat"><div class="k">用户证书</div><div class="v" id="s-src">—</div></div>
+    <div class="stat"><div class="k">合并后总数</div><div class="v" id="s-total">—</div></div>
+  </div>
+  <div class="state"><span class="dot off" id="d-apex"></span><span id="t-apex">APEX 库 —</span></div>
+  <div class="state"><span class="dot off" id="d-sys"></span><span id="t-sys">/system 库 —</span></div>
+</div>
+
+<div class="tabs">
+  <button class="tab active" data-tab="users">我的证书</button>
+  <button class="tab" data-tab="system">系统证书</button>
+  <button class="tab" data-tab="log">日志</button>
+</div>
+
+<div class="card" id="pane-users">
+  <h2>用户导入的证书</h2>
+  <ul id="list-users"><li class="empty">加载中…</li></ul>
+  <button class="more" id="btn-import">＋ 导入证书</button>
+  <input type="file" id="file-import" accept=".pem,.crt,.cer,.der,.0,*/*" multiple style="display:none" />
+  <div class="hint">
+    支持 PEM / DER / PEM 多证书 bundle，导入后自动计算
+    <code>subject_hash_old</code> 再合并。关掉开关即不再加载。
+  </div>
+</div>
+
+<div class="card" id="pane-system" style="display:none">
+  <h2>系统已有证书 <span id="sys-progress" class="progress"></span></h2>
+  <ul id="list-system"><li class="empty">加载中…</li></ul>
+  <button class="more" id="btn-load-all">加载全部详情</button>
+  <div class="hint">
+    基础列表来自 <code>/system</code> 库；Android 14+ 的 APEX 库若多出证书，会追加在末尾并标为「APEX 新增」。
+    默认先显示 hash；点某一条替换成证书名称，或点上方按钮逐个流式加载全部名称。
+  </div>
+</div>
+
+<div class="card" id="pane-log" style="display:none">
+  <h2>运行日志</h2>
+  <pre id="log">点「刷新日志」加载</pre>
+  <button class="more" id="btn-log">刷新日志</button>
+</div>
+
+<div class="row">
+  <button class="primary" id="btn-apply">重新合并</button>
+</div>
+
+<div id="reboot-mask" class="mask" style="display:none">
+  <div class="dialog">
+    <h3>证书已修改</h3>
+    <p>重启会让改动完整生效。软重启不重启系统，只重跑服务与挂载。</p>
+    <button class="primary" id="rb-soft">立即软重启</button>
+    <button id="rb-full">完整重启</button>
+    <button id="rb-later">稍后重启</button>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const KSU = window.ksu || window.apatch;
+const CLI = '/data/adb/modules/ca-cert-merger/cli.sh';
+
+function toast(m){
+  const t=$('toast'); t.textContent=m; t.classList.add('show');
+  clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),2000);
+}
+
+// 证书修改后询问是否重启（软重启会重跑 post-fs-data，证书立即重建）
+function askReboot(){
+  $('reboot-mask').style.display = 'flex';
+}
+function closeReboot(){ $('reboot-mask').style.display = 'none'; }
+
+async function doReboot(mode){
+  closeReboot();
+  toast(mode==='soft' ? '正在软重启…' : '正在重启…');
+  try{
+    await run(`reboot ${mode}`);
+  }catch(e){
+    // 重启命令会切断连接，报错属正常；不提示失败
+  }
+}
+
+function sh(cmd){
+  return new Promise((res,rej)=>{
+    if(!KSU||typeof KSU.exec!=='function'){ rej(new Error('请从 KernelSU 管理器打开')); return; }
+    const cb='cb_'+Math.random().toString(36).slice(2);
+    let done=false;
+    window[cb]=(errno,stdout,stderr)=>{
+      done=true; delete window[cb];
+      res({errno, stdout:stdout||'', stderr:stderr||''});
+    };
+    try{ KSU.exec(cmd,'{}',cb); }catch(e){ delete window[cb]; rej(e); }
+    setTimeout(()=>{ if(!done){ delete window[cb]; rej(new Error('执行超时')); } },60000);
+  });
+}
+
+const run = args => sh(`su -c 'sh ${CLI} ${args}'`);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// 安全文件名：只保留字母数字 . _ -，其余替换成 _
+function safeName(n){
+  const base = String(n || 'cert').split('/').pop().split('\\').pop();
+  let cleaned = base.replace(/[^A-Za-z0-9._-]/g, '_');
+  // 点开头会被 shell 侧当成隐藏文件跳过，加前缀规避
+  if (cleaned.startsWith('.')) cleaned = 'cert' + cleaned;
+  return cleaned && cleaned !== '.' && cleaned !== '..' ? cleaned : 'cert.pem';
+}
+
+function readAsBase64(file){
+  return new Promise((res,rej)=>{
+    const r = new FileReader();
+    r.onload = () => res(String(r.result).split(',')[1] || '');
+    r.onerror = () => rej(new Error('读取文件失败'));
+    r.readAsDataURL(file);
+  });
+}
+
+// 导入证书：网页读文件 -> base64 -> su 写入 /data/local/cacerts
+async function importCerts(files){
+  if(!files || !files.length) return;
+  toast(`正在导入 ${files.length} 个文件…`);
+  let ok=0, fail=0;
+
+  for(const f of files){
+    try{
+      const b64 = await readAsBase64(f);
+      if(!b64){ fail++; continue; }
+      if(b64.length > 1500000){ fail++; continue; }   // 约 1.1MB，留足 ARG_MAX 余量
+      const name = safeName(f.name);
+      // base64 只含 A-Za-z0-9+/=，不含单引号，可安全嵌入
+      await sh(`su -c "printf '%s' '${b64}' | base64 -d > /data/local/cacerts/${name}"`);
+      ok++;
+    }catch(e){ fail++; }
+  }
+
+  toast(`导入完成：${ok} 成功${fail?'，'+fail+' 失败':''}`);
+  await loadUsers();
+  await refreshStatus();
+  if(ok > 0) askReboot();
+}
+
+// 删除用户证书：文件名来自 CLI，仍做白名单校验，防命令注入
+async function deleteCert(name){
+  if(!/^[A-Za-z0-9._-]+$/.test(name) || name==='.' || name==='..'){
+    toast('非法文件名，拒绝删除'); return;
+  }
+  const li = [...document.querySelectorAll('#list-users li')]
+    .find(x => x.dataset.name === name);
+  const cn = li ? li.querySelector('.nm').textContent : name;
+  if(!confirm(`删除证书「${cn}」？\n文件：${name}`)) return;
+
+  try{
+    await sh(`su -c "rm -f /data/local/cacerts/${name}"`);
+    toast(`已删除 ${name}`);
+    // 该证书可能仍在当前挂载里，重新合并一次使其立即失效
+    await run('apply').catch(()=>{});
+    await loadUsers();
+    await refreshStatus();
+    askReboot();
+  }catch(e){ toast(e.message); }
+}
+
+function kv(text){
+  const o={};
+  text.split('\n').forEach(l=>{ const i=l.indexOf('='); if(i>0) o[l.slice(0,i).trim()]=l.slice(i+1).trim(); });
+  return o;
+}
+
+async function refreshStatus(){
+  try{
+    const {stdout} = await run('status');
+    const s = kv(stdout);
+    $('s-src').textContent = s.src_count ?? '—';
+    const aOk = s.apex_mounted==='1', sOk = s.sys_mounted==='1';
+    $('d-apex').className = 'dot '+(aOk?'on':'off');
+    $('d-sys').className  = 'dot '+(sOk?'on':'off');
+    $('t-apex').textContent = `APEX 库 ${s.apex_count} 张` + (aOk?' · 已挂载':' · 未挂载');
+    $('t-sys').textContent  = `/system 库 ${s.sys_count} 张` + (sOk?' · 已挂载':' · 未挂载');
+    $('s-total').textContent = aOk ? s.apex_count : '—';
+  }catch(e){ toast(e.message); }
+}
+
+async function loadUsers(){
+  const ul=$('list-users');
+  ul.innerHTML='<li class="empty">解析中…</li>';
+  try{
+    const {stdout} = await run('users');
+    const rows = stdout.split('\n').filter(l=>l && l!=='END');
+    if(!rows.length){
+      ul.innerHTML='<li class="empty">还没有证书，把文件 push 到 /data/local/cacerts</li>';
+      return;
+    }
+    ul.innerHTML = rows.map(r=>{
+      const [name,hash,on,cn,iss,na] = r.split('\t');
+      const bad = hash==='-';
+      const badge = bad ? '<span class="badge err">无法解析</span>'
+        : `<span class="badge ${on==='1'?'ok':'off'}">${on==='1'?'已启用':'已关闭'}</span>`;
+      const sw = bad ? '' :
+        `<label class="sw"><input type="checkbox" ${on==='1'?'checked':''} data-hash="${esc(hash)}"><span></span></label>`;
+      return `<li data-name="${esc(name)}">
+        <div class="info">
+          <div class="nm">${esc(cn)}</div>
+          <div class="mt">${esc(name)} · ${esc(hash)}${na&&na!=='-'?' · 至 '+esc(na):''}</div>
+        </div>
+        ${badge}${sw}
+        <button class="del" title="删除" data-name="${esc(name)}">×</button>
+      </li>`;
+    }).join('');
+    ul.querySelectorAll('.sw input').forEach(el=>{
+      el.addEventListener('change', ()=> toggleHash(el.dataset.hash, el.checked, el));
+    });
+    ul.querySelectorAll('.del').forEach(el=>{
+      el.addEventListener('click', ()=> deleteCert(el.dataset.name));
+    });
+  }catch(e){ ul.innerHTML=`<li class="empty">${esc(e.message)}</li>`; }
+}
+
+const sysMetaCache = new Map();
+let syslistTimer = null;
+let syslistDone = false;
+
+async function loadSystem(){
+  const ul=$('list-system');
+  ul.innerHTML='<li class="empty">加载中…</li>';
+  try{
+    const [{stdout}, dres] = await Promise.all([
+      run('system 400'),
+      sh(`su -c 'cat /data/local/cacerts/.disabled 2>/dev/null'`).catch(()=>({stdout:''}))
+    ]);
+    const dis = new Set();
+    (dres.stdout||'').split('\n').forEach(h=>{ if(h.trim()) dis.add(h.trim()); });
+
+    const lines = stdout.split('\n').filter(l=>l && l!=='END');
+    let html='';
+    lines.forEach(l=>{
+      const [hash,name,src]=l.split('\t');
+      if(!hash) return;
+      const on = !dis.has(hash);
+      const srcTag = src === 'apex' ? '<span class="badge apex">APEX 新增</span>' : '';
+      html += `<li data-hash="${esc(hash)}">
+        <div class="info">
+          <div class="nm mono">${esc(hash)}</div>
+          <div class="mt detail" data-for="${esc(hash)}">点开查看详情</div>
+        </div>
+        ${srcTag}
+        <span class="badge ${on?'ok':'off'}">${on?'启用':'关闭'}</span>
+        <label class="sw"><input type="checkbox" ${on?'checked':''} data-hash="${esc(hash)}"><span></span></label>
+      </li>`;
+    });
+    ul.innerHTML = html || '<li class="empty">没有系统证书</li>';
+
+    // 开关
+    ul.querySelectorAll('.sw input').forEach(el=>{
+      el.addEventListener('change', e=>{
+        e.stopPropagation();
+        toggleHash(el.dataset.hash, el.checked, el);
+      });
+    });
+    // 点行：优先用缓存/预热结果，否则单独解析
+    ul.querySelectorAll('li[data-hash]').forEach(li=>{
+      li.addEventListener('click', e=>{
+        if(e.target.closest('.sw')) return;
+        showSysMeta(li.dataset.hash);
+      });
+    });
+
+    // 立即用已有预热结果填充一次，并启动轮询
+    await pollSyslist();
+    startSyslistPolling();
+  }catch(e){ ul.innerHTML=`<li class="empty">${esc(e.message)}</li>`; }
+}
+
+function applyMeta(nm, mt, meta, hash){
+  nm.textContent = meta.cn;                 // 名称替换 hash
+  nm.classList.remove('mono');              // 名称用普通字体
+  mt.textContent = meta.notafter && meta.notafter!=='-'
+    ? `${hash} · 至 ${meta.notafter}` : hash;
+}
+
+// 读 syslist 临时文件，把已解析的结果填进列表（一次填一条）
+async function pollSyslist(){
+  try{
+    const {stdout} = await run('syslist');
+    const lines = stdout.split('\n');
+    let prog='', isDone=false;
+    for(const l of lines){
+      if(l.startsWith('PROGRESS=')) prog = l.slice(9);
+      else if(l === 'DONE=1') isDone = true;
+      else if(l === 'END' || l.startsWith('PROGRESS=') || l.startsWith('DONE=')) continue;
+      else {
+        const [hash,cn,iss,na] = l.split('\t');
+        if(!hash || sysMetaCache.has(hash)) continue;
+        const meta = {cn:cn||'?', issuer:iss||'?', notafter:na||'?', store:''};
+        sysMetaCache.set(hash, meta);
+        // 找到对应行写回
+        const li = document.querySelector(`#list-system li[data-hash="${hash}"]`);
+        if(li){
+          const nm=li.querySelector('.nm'), mt=li.querySelector('.mt');
+          if(nm && nm.classList.contains('mono')) applyMeta(nm, mt, meta, hash);
+        }
+      }
+    }
+    const pe=$('sys-progress');
+    if(pe){
+      const [d,t] = prog.split('/');
+      const suffix = isDone ? (d===t ? ' · 缓存命中' : ' 完成') : '';
+      pe.textContent = prog ? `${prog}${suffix}` : '';
+    }
+    syslistDone = isDone;
+  }catch(e){ /* 轮询失败静默，下次再试 */ }
+}
+
+// 轮询：每 1 秒读一次预热文件，直到 DONE=1
+function startSyslistPolling(){
+  if(syslistTimer) clearInterval(syslistTimer);
+  syslistTimer = setInterval(async ()=>{
+    if(syslistDone){ clearInterval(syslistTimer); syslistTimer=null; return; }
+    await pollSyslist();
+  }, 1000);
+}
+
+// 单张即时解析（点击行），优先用缓存
+async function showSysMeta(hash){
+  const li = document.querySelector(`#list-system li[data-hash="${hash}"]`);
+  if(!li) return null;
+  const nm = li.querySelector('.nm'), mt = li.querySelector('.mt');
+
+  if(sysMetaCache.has(hash)){
+    applyMeta(nm, mt, sysMetaCache.get(hash), hash);
+    return sysMetaCache.get(hash);
+  }
+
+  mt.textContent = '解析中…';
+  try{
+    const {stdout} = await run(`sysmeta ${hash}`);
+    if(stdout.startsWith('ERR')){ mt.textContent='无法解析'; return null; }
+    const m = kv(stdout);
+    const meta = { cn: m.cn || '?', issuer: m.issuer || '?', notafter: m.notafter || '?', store: m.store || '' };
+    sysMetaCache.set(hash, meta);
+    applyMeta(nm, mt, meta, hash);
+    return meta;
+  }catch(e){ mt.textContent = e.message; return null; }
+}
+
+// 「加载全部详情」按钮：等后台预热完成并持续刷新（预热在页面打开时已启动）
+let loadingAll = false;
+async function loadAllDetails(){
+  if(loadingAll) return;
+  loadingAll = true;
+  const btn = $('btn-load-all');
+  btn.disabled = true;
+  btn.textContent = '后台加载中…';
+  await pollSyslist();
+  startSyslistPolling();
+  // 简单等待：轮询会把Done写进 syslistDone
+  const wait = setInterval(()=>{
+    if(syslistDone){
+      clearInterval(wait);
+      btn.disabled = false;
+      btn.textContent = '加载全部详情';
+      loadingAll = false;
+    }
+  }, 500);
+}
+
+async function toggleHash(hash, on, el){
+  try{
+    const {stdout} = await run(`toggle ${hash}`);
+    const state = stdout.trim();
+    toast(`${hash} → ${state==='enabled'?'已启用':'已关闭'}`);
+    // 更新徽章
+    const li = el.closest('li');
+    const badge = li && li.querySelector('.badge');
+    if(badge){
+      badge.className = 'badge ' + (on?'ok':'off');
+      badge.textContent = on?'启用':'关闭';
+    }
+    askReboot();
+  }catch(e){
+    toast(e.message);
+    el.checked = !on;
+  }
+}
+
+async function apply(){
+  const b=$('btn-apply'); b.disabled=true; b.textContent='合并中…';
+  try{
+    await run('apply');
+    toast('已重新合并');
+    await refreshStatus(); await loadUsers();
+  }catch(e){ toast(e.message); }
+  finally{ b.disabled=false; b.textContent='重新合并'; }
+}
+
+async function loadLog(){
+  const pre=$('log'); pre.textContent='加载中…';
+  try{
+    const {stdout} = await run('log 100');
+    pre.textContent = stdout.replace(/\n?END\s*$/,'').trim() || '(空)';
+    pre.scrollTop = pre.scrollHeight;
+  }catch(e){ pre.textContent=e.message; }
+}
+
+// tabs
+document.querySelectorAll('.tab').forEach(t=>{
+  t.addEventListener('click', ()=>{
+    document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+    t.classList.add('active');
+    const k=t.dataset.tab;
+    $('pane-users').style.display  = k==='users'?'':'none';
+    $('pane-system').style.display = k==='system'?'':'none';
+    $('pane-log').style.display    = k==='log'?'':'none';
+  });
+});
+
+$('btn-apply').addEventListener('click', apply);
+$('btn-log').addEventListener('click', loadLog);
+$('btn-load-all').addEventListener('click', loadAllDetails);
+$('btn-import').addEventListener('click', ()=> $('file-import').click());
+$('file-import').addEventListener('change', e=>{
+  importCerts([...e.target.files]);
+  e.target.value = '';   // 允许重复导入同一文件
+});
+$('rb-soft').addEventListener('click', ()=> doReboot('soft'));
+$('rb-full').addEventListener('click', ()=> doReboot('full'));
+$('rb-later').addEventListener('click', closeReboot);
+
+if(!KSU){ toast('请从 KernelSU 管理器内打开'); }
+refreshStatus();
+loadUsers();
+loadSystem();          // 默认直接加载 hash 列表，并轮询预热结果
+run('warm').catch(()=>{});  // 页面一打开就在后台预热全部系统证书元数据
+</script>
+</body>
+</html>
